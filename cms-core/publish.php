@@ -1,0 +1,59 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/articles.php';
+
+/** Publish a complete snapshot under public/news, retaining old files if rendering fails. */
+function publishArticle(string $id, string $baseUrl, string $publicRoot): void {
+    if (!preg_match('/\A[a-f0-9]{32}\z/', $id)) throw new InvalidArgumentException('Invalid ID');
+    if (!filter_var($baseUrl, FILTER_VALIDATE_URL) || parse_url($baseUrl, PHP_URL_SCHEME) !== 'https' || parse_url($baseUrl, PHP_URL_QUERY) !== null || parse_url($baseUrl, PHP_URL_FRAGMENT) !== null) throw new RuntimeException('公開URLの設定を確認してください。');
+    $root = realpath($publicRoot);
+    if ($root === false || !is_dir($root) || !is_writable($root)) throw new RuntimeException('公開先が書き込みできません。');
+    withStorageLock(function () use ($id, $baseUrl, $root): void {
+        $articles = readArticles(); $chosen = null;
+        foreach ($articles as $a) if (($a['id'] ?? '') === $id) { $chosen = $a; break; }
+        if ($chosen === null) throw new InvalidArgumentException('記事が見つかりません。');
+        $snapshotFile = dataDir().'/published.json';
+        $snapshots = file_exists($snapshotFile) ? json_decode((string)file_get_contents($snapshotFile), true, 512, JSON_THROW_ON_ERROR) : [];
+        if (!is_array($snapshots)) throw new RuntimeException('公開データが不正です。');
+        $snapshots[$id] = $chosen;
+        $stage = $root.'/.news-stage-'.bin2hex(random_bytes(8));
+        if (!mkdir($stage, 0755) || !mkdir($stage.'/media', 0755)) throw new RuntimeException('公開準備に失敗しました。');
+        $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false;
+        try {
+            $list = ''; $base = rtrim($baseUrl, '/');
+            foreach ($snapshots as $key => $a) {
+                if (!is_array($a) || $key !== ($a['id'] ?? null)) throw new RuntimeException('公開データが不正です。');
+                validateArticle($a);
+                $url = $base.'/news/'.$key.'.html';
+                $body = str_replace('src="../media/', 'src="media/', renderContent($a['blocks']));
+                foreach ($a['blocks'] as $block) if ($block['type'] === 'image') {
+                    $dest = $stage.'/media/'.$block['src'];
+                    if (!file_exists($dest) && !copy(dataDir().'/media/'.$block['src'], $dest)) throw new RuntimeException('画像を公開できません。');
+                }
+                $desc = ''; foreach ($a['blocks'] as $block) foreach (($block['runs'] ?? []) as $run) $desc .= $run['text'].' ';
+                $desc = preg_replace('/\s+/u', ' ', trim($desc));
+                preg_match('/\A.{0,120}/us', $desc, $m); $desc = $m[0] ?? '';
+                $head = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($a['title']).'</title><meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($url).'"></head><body>';
+                $html = $head.'<main><p><a href="./">一覧へ</a></p><article><h1>'.h($a['title']).'</h1><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time>'.$body.'</article></main></body></html>';
+                if (file_put_contents($stage.'/'.$key.'.html', $html) === false) throw new RuntimeException('ページを作成できません。');
+                $list .= '<li><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time> <a href="'.h($key).'.html">'.h($a['title']).'</a></li>';
+            }
+            if (file_put_contents($stage.'/index.html','<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新着情報・ブログ</title><link rel="canonical" href="'.h($base.'/news/').'"></head><body><main><h1>新着情報・ブログ</h1><ul>'.$list.'</ul></main></body></html>') === false) throw new RuntimeException('一覧を作成できません。');
+            if (is_dir($target) && !is_file($target.'/.cms-owned')) throw new RuntimeException('既存の公開先はCMSの管理対象ではありません。');
+            if (file_put_contents($stage.'/.cms-owned', 'storia') === false) throw new RuntimeException('公開準備に失敗しました。');
+            if (is_link($target)) throw new RuntimeException('公開先が不正です。');
+            if (file_exists($target)) { if (!rename($target, $backup)) throw new RuntimeException('公開先を更新できません。'); $movedOld = true; }
+            if (!rename($stage, $target)) { if ($movedOld) rename($backup, $target); throw new RuntimeException('公開先を更新できません。'); }
+            try { atomicWrite($snapshotFile, json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)); }
+            catch (Throwable $e) { if (!rename($target, $stage)) throw new RuntimeException('復旧が必要です。バックアップ: '.$backup, 0, $e); if ($movedOld && !rename($backup, $target)) throw new RuntimeException('復旧が必要です。バックアップ: '.$backup, 0, $e); throw $e; }
+            $committed = true;
+        } finally {
+            if (is_dir($stage)) removePublishTree($stage);
+            if ($committed && is_dir($backup)) removePublishTree($backup);
+        }
+    });
+}
+function removePublishTree(string $dir): void {
+    foreach (new DirectoryIterator($dir) as $item) { if ($item->isDot()) continue; $p=$item->getPathname(); if ($item->isDir() && !$item->isLink()) removePublishTree($p); else unlink($p); }
+    rmdir($dir);
+}

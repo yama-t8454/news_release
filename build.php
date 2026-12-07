@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     exit('Forbidden');
 }
+require_once __DIR__ . '/core/content.php';
 // PHP 8.3+: JSONから公開用の静的HTMLを生成する。
 $config = require __DIR__ . '/config.php';
 $siteUrl = rtrim((string) $config['site_url'], '/');
@@ -43,7 +44,8 @@ $urls = [[$siteUrl.'/news/', null]];
 foreach ($published as $a) {
     $url = $siteUrl.'/news/'.$a['id'].'.html';
     $schema = json_encode(['@context'=>'https://schema.org','@type'=>'Article','headline'=>$a['title'],'dateModified'=>$a['updated'],'mainEntityOfPage'=>$url], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
-    $body = '<a class="back" href="'.h($siteUrl.'/news/').'">← 一覧に戻る</a><article><div class="eyebrow">'.($a['category']==='news'?'NEWS':'BLOG').'</div><h1>'.h($a['title']).'</h1><div class="article-meta"><time datetime="'.h($a['updated']).'">'.h(str_replace('-', '.', $a['updated'])).'</time><span class="category">'.($a['category']==='news'?'新着情報':'ブログ').'</span></div><div class="article-body">'.nl2br(h($a['body']), false).'</div></article>';
+    $renderedBody = isset($a['blocks']) ? renderContent($a['blocks']) : nl2br(h($a['body']), false);
+    $body = '<a class="back" href="'.h($siteUrl.'/news/').'">← 一覧に戻る</a><article><div class="eyebrow">'.($a['category']==='news'?'NEWS':'BLOG').'</div><h1>'.h($a['title']).'</h1><div class="article-meta"><time datetime="'.h($a['updated']).'">'.h(str_replace('-', '.', $a['updated'])).'</time><span class="category">'.($a['category']==='news'?'新着情報':'ブログ').'</span></div><div class="article-body">'.$renderedBody.'</div></article>';
     file_put_contents($newsDir.'/'.$a['id'].'.html', page($a['title'], description($a['body']), $url, $body, $config, '<script type="application/ld+json">'.$schema.'</script>'));
     $urls[] = [$url, $a['updated']];
 }

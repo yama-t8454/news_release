@@ -22,7 +22,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
         } else { $snapshots[$id] = $chosen; }
         $stage = $root.'/.news-stage-'.bin2hex(random_bytes(8));
         if (!mkdir($stage, 0755) || !mkdir($stage.'/media', 0755)) throw new RuntimeException('公開準備に失敗しました。');
-        $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false; $topChanged = false; $oldTop = null; $newTop = null; $topPath = $root.'/index.html'; $topMode = 0;
+        $target = $root.'/news'; $backup = dataDir().'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false; $topChanged = false; $oldTop = null; $newTop = null; $topPath = $root.'/index.html'; $topMode = 0;
         try {
             $list = ''; $tagRows = []; $categoryRows = ['news'=>[], 'blog'=>[]]; $base = rtrim($baseUrl, '/');
             uasort($snapshots, fn($a, $b) => strcmp($b['updated'] ?? '', $a['updated'] ?? '') ?: strcmp($a['id'] ?? '', $b['id'] ?? ''));
@@ -69,7 +69,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
             if (file_put_contents($stage.'/.cms-owned', 'storia') === false) throw new RuntimeException('公開準備に失敗しました。');
             if (is_link($target)) throw new RuntimeException('公開先が不正です。');
             if (file_exists($target)) { if (!rename($target, $backup)) throw new RuntimeException('公開先を更新できません。'); $movedOld = true; }
-            if (!rename($stage, $target)) { if ($movedOld) rename($backup, $target); throw new RuntimeException('公開先を更新できません。'); }
+            if (!rename($stage, $target)) { if ($movedOld && !rename($backup, $target)) throw new RuntimeException('公開先を復旧できません。バックアップ: '.$backup); throw new RuntimeException('公開先を更新できません。'); }
             try {
                 if ($newTop !== null) {
                     if (is_link($topPath) || file_get_contents($topPath) !== $oldTop) throw new RuntimeException('トップページが別の操作で変更されました。');

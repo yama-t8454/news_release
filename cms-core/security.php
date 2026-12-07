@@ -7,7 +7,7 @@ function dataDir(): string {
     if (!$dir || !str_starts_with($dir, '/') || !is_dir($dir) || !is_writable($dir)) throw new RuntimeException('CMS_DATA_DIR is not configured');
     $real = realpath($dir);
     $root = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
-    if ($real === false || ($root !== false && ($real === $root || str_starts_with($real, $root . DIRECTORY_SEPARATOR)))) throw new RuntimeException('CMS_DATA_DIR must be outside the document root');
+    if ($real === false || ($root !== false && ($real === $root || $root === DIRECTORY_SEPARATOR || str_starts_with($real, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)))) throw new RuntimeException('CMS_DATA_DIR must be outside the document root');
     return $real;
 }
 function startSecureSession(): void {

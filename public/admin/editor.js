@@ -19,7 +19,7 @@ function block(type, value = '') {
 }
 function edit(article) {
   id = article?.id || null; $('title').value = article?.title || ''; $('category').value = article?.category || 'news'; $('tags').value = (article?.tags || []).join(', '); $('blocks').replaceChildren();
-  for (const b of article?.blocks || []) { const input = block(b.type, b.type === 'image' ? b.alt : b.runs.map(r => r.text).join('')); if (b.type === 'image') input.dataset.src = b.src; }
+  for (const b of article?.blocks || []) { const input = block(b.type, b.type === 'image' ? b.alt : b.runs.map(r => r.text).join('')); if (b.type === 'image') input.dataset.src = b.src; else { input.dataset.originalRuns = JSON.stringify(b.runs); input.dataset.originalText = input.value; } }
   if (!$('blocks').children.length) block('paragraph');
 }
 async function refresh() {
@@ -31,7 +31,7 @@ $('article-list').onchange = () => edit(articles.find(a => a.id === $('article-l
 $('new').onclick = () => { edit(); $('article-list').value=''; };
 $('add-paragraph').onclick=()=>block('paragraph'); $('add-heading').onclick=()=>block('heading');
 $('upload').onclick=async()=>{ try { const file=$('image').files[0]; if(!file) throw new Error('画像を選択してください。'); const result=await api('upload',{image:file}); const input=block('image',$('alt').value); input.dataset.src=result.name; $('image').value=''; $('alt').value=''; message('画像を追加しました。'); } catch(e){message(e.message);} };
-$('save').onclick=async()=>{ try { const blocks=[...$('blocks').children].map(node=>{const input=node.querySelector('input,textarea');return node.dataset.type==='image'?{type:'image',src:input.dataset.src,alt:input.value}:{type:node.dataset.type,runs:[{text:input.value}]};}); const result=await api('save',{article:JSON.stringify({id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks})}); id=result.id; await refresh(); message('下書きを保存しました。'); } catch(e){message(e.message);} };
+$('save').onclick=async()=>{ try { const formattedChanged=[...$('blocks').children].some(node=>{const input=node.querySelector('input,textarea');if(!input.dataset.originalRuns || input.value===input.dataset.originalText)return false;return JSON.parse(input.dataset.originalRuns).some(run=>run.bold||run.href);});if(formattedChanged&&!confirm('変更した段落の太字やリンクは解除されます。続けますか？'))return;const blocks=[...$('blocks').children].map(node=>{const input=node.querySelector('input,textarea');return node.dataset.type==='image'?{type:'image',src:input.dataset.src,alt:input.value}:{type:node.dataset.type,runs:input.dataset.originalRuns && input.value === input.dataset.originalText ? JSON.parse(input.dataset.originalRuns) : [{text:input.value}]};}); const result=await api('save',{article:JSON.stringify({id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks})}); id=result.id; await refresh(); message('下書きを保存しました。'); } catch(e){message(e.message);} };
 edit(); refresh().catch(e=>message(e.message));
 
 $('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};

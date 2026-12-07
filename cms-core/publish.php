@@ -23,11 +23,11 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
         if (!mkdir($stage, 0755) || !mkdir($stage.'/media', 0755)) throw new RuntimeException('公開準備に失敗しました。');
         $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false;
         try {
-            $list = ''; $categoryRows = ['news'=>[], 'blog'=>[]]; $base = rtrim($baseUrl, '/');
+            $list = ''; $tagRows = []; $categoryRows = ['news'=>[], 'blog'=>[]]; $base = rtrim($baseUrl, '/');
             uasort($snapshots, fn($a, $b) => strcmp($b['updated'] ?? '', $a['updated'] ?? '') ?: strcmp($a['id'] ?? '', $b['id'] ?? ''));
             foreach ($snapshots as $key => $a) {
                 if (!is_array($a) || $key !== ($a['id'] ?? null)) throw new RuntimeException('公開データが不正です。');
-                validateArticle($a);
+                $validated = validateArticle($a); $a['tags'] = $validated['tags'];
                 $url = $base.'/news/'.$key.'.html';
                 $body = str_replace('src="../media/', 'src="media/', renderContent($a['blocks']));
                 foreach ($a['blocks'] as $block) if ($block['type'] === 'image') {
@@ -38,10 +38,17 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                 $desc = preg_replace('/\s+/u', ' ', trim($desc));
                 preg_match('/\A.{0,120}/us', $desc, $m); $desc = $m[0] ?? '';
                 $head = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($a['title']).'</title><meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($url).'"></head><body>';
-                $html = $head.'<main><p><a href="./">一覧へ</a></p><article><h1>'.h($a['title']).'</h1><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time>'.$body.'</article></main></body></html>';
+                $tagLinks = ''; foreach ($a['tags'] as $tag) { $tagId = substr(hash('sha256', $tag), 0, 32); $tagLinks .= '<a href="tag-'.$tagId.'.html">#'.h($tag).'</a> '; $tagRows[$tag][] = '<li><a href="'.h($key).'.html">'.h($a['title']).'</a></li>'; }
+                $html = $head.'<main><p><a href="./">一覧へ</a></p><article><h1>'.h($a['title']).'</h1><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time><p>'.$tagLinks.'</p>'.$body.'</article></main></body></html>';
                 if (file_put_contents($stage.'/'.$key.'.html', $html) === false) throw new RuntimeException('ページを作成できません。');
                 $categoryRows[$a['category']][] = '<li><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time> <a href="'.h($url).'">'.h($a['title']).'</a></li>';
                 $list .= '<li><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time> <a href="'.h($key).'.html">'.h($a['title']).'</a></li>';
+            }
+            foreach ($tagRows as $tag => $rows) {
+                $tagId = substr(hash('sha256', (string)$tag), 0, 32);
+                $tagUrl = $base.'/news/tag-'.$tagId.'.html';
+                $html = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>#'.h((string)$tag).'</title><link rel="canonical" href="'.h($tagUrl).'"></head><body><main><h1>#'.h((string)$tag).'</h1><ul>'.implode('', $rows).'</ul><a href="./">記事一覧へ</a></main></body></html>';
+                if (file_put_contents($stage.'/tag-'.$tagId.'.html', $html) === false) throw new RuntimeException('タグ一覧を作成できません。');
             }
             if (file_put_contents($stage.'/index.html','<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新着情報・ブログ</title><link rel="canonical" href="'.h($base.'/news/').'"></head><body><main><h1>新着情報・ブログ</h1><ul>'.$list.'</ul></main></body></html>') === false) throw new RuntimeException('一覧を作成できません。');
             foreach (['news'=>'新着情報', 'blog'=>'ブログ'] as $category => $label) {

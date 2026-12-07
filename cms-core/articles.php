@@ -14,7 +14,13 @@ function validateArticle(array $article): array {
     if (!is_array($blocks) || !array_is_list($blocks) || !$blocks) throw new InvalidArgumentException('本文を入力してください。');
     renderContent($blocks);
     foreach ($blocks as $block) if ($block['type'] === 'image' && !is_file(dataDir().'/media/'.$block['src'])) throw new InvalidArgumentException('画像が見つかりません。');
-    return ['id'=>$id, 'title'=>trim($title), 'category'=>$category, 'blocks'=>$blocks, 'updated'=>date('Y-m-d')];
+    $tags = $article['tags'] ?? [];
+    if (!is_array($tags) || !array_is_list($tags) || count($tags) > 10) throw new InvalidArgumentException('タグは10個までです。');
+    $clean = []; foreach ($tags as $tag) {
+        if (!is_string($tag) || !preg_match('/\A[\p{L}\p{N}_-]{1,30}\z/u', $tag)) throw new InvalidArgumentException('タグは文字・数字・ハイフン・アンダースコアで入力してください。');
+        if (!in_array($tag, $clean, true)) $clean[] = $tag;
+    }
+    return ['tags'=>$clean, 'id'=>$id, 'title'=>trim($title), 'category'=>$category, 'blocks'=>$blocks, 'updated'=>date('Y-m-d')];
 }
 function storeArticle(array $article): array {
     return withStorageLock(function () use ($article): array {

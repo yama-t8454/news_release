@@ -61,10 +61,20 @@ function edit(article) {
   for (const b of article?.blocks||[]) { const input=block(b.type,b.type==='image'?b.alt:b.type==='list'?b.items:b.runs); if(b.type==='image'){input.dataset.src=b.src; input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(b.src);} }
   if (!$('blocks').children.length) block('paragraph'); dirty=false;
 }
-async function refresh() { articles=await api('list'); $('article-list').replaceChildren(new Option('新しい記事','')); for(const article of articles) $('article-list').add(new Option(article.title,article.id)); $('article-list').value=id||''; }
+function showList() { $('editor-view').hidden=true; $('list-view').hidden=false; }
+function openEditor(article) { edit(article); $('form-heading').textContent=article?'記事を編集':'新しい記事'; $('list-view').hidden=true; $('editor-view').hidden=false; $('title').focus(); }
+async function refresh() {
+  articles=await api('list'); $('article-list').replaceChildren(); $('list-empty').hidden=articles.length>0;
+  for (const article of articles) {
+    const li=document.createElement('li'); const info=document.createElement('div');
+    const title=document.createElement('strong'); title.textContent=article.title; info.append(title);
+    const meta=document.createElement('span'); meta.textContent=(article.category==='news'?'新着情報':'ブログ')+(article.updated?'　'+article.updated:''); info.append(meta);
+    const action=button('編集',()=>{if(mayDiscard())openEditor(article);}); action.setAttribute('aria-label', article.title+'を編集'); li.append(info,action); $('article-list').append(li);
+  }
+}
 function mayDiscard() { return !dirty || confirm('保存していない変更があります。移動しますか？'); }
-$('article-list').onchange=()=>{if(!mayDiscard()){ $('article-list').value=id||'';return; } edit(articles.find(a=>a.id===$('article-list').value));};
-$('new').onclick=()=>{if(!mayDiscard())return;edit();$('article-list').value='';};
+$('new').onclick=()=>{if(mayDiscard())openEditor();};
+$('back').onclick=()=>{if(mayDiscard()){dirty=false;showList();}};
 for(const name of ['title','category','tags']) $(name).addEventListener('input',()=>{dirty=true;});
 $('add-paragraph').onclick=()=>{block('paragraph');dirty=true;}; $('add-heading').onclick=()=>{block('heading');dirty=true;}; $('add-list').onclick=()=>{block('list');dirty=true;};
 $('upload').onclick=async()=>{try{const file=$('image').files[0];if(!file)throw new Error('画像を選択してください。');const result=await api('upload',{image:file});const input=block('image',$('alt').value);input.dataset.src=result.name;input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(result.name);$('image').value='';$('alt').value='';dirty=true;message('画像を追加しました。');}catch(e){message(e.message);}};
@@ -73,5 +83,5 @@ $('preview').onclick=()=>{try{const form=document.createElement('form');form.met
 $('save').onclick=async()=>{try{const result=await api('save',{article:JSON.stringify(articleData())});id=result.id;dirty=false;await refresh();message('下書きを保存しました。');}catch(e){message(e.message);}};
 $('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(dirty)throw new Error('変更を保存してから公開してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};
 $('unpublish').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を非公開にしますか？'))return;await api('unpublish',{id});message('記事を非公開にしました。');}catch(e){message(e.message);}};
-$('delete').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を削除しますか？ 公開中の場合は先に非公開にしてください。'))return;await api('delete',{id});edit();await refresh();message('記事を削除しました。');}catch(e){message(e.message);}};
-edit(); refresh().catch(e=>message(e.message));
+$('delete').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を削除しますか？ 公開中の場合は先に非公開にしてください。'))return;await api('delete',{id});edit();showList();await refresh();message('記事を削除しました。');}catch(e){message(e.message);}};
+showList(); refresh().catch(e=>message(e.message));

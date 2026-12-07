@@ -3,3 +3,5 @@ body{font-family:system-ui,sans-serif;color:#343346;max-width:900px;margin:auto;
 .image-preview{display:block;max-width:100%;max-height:240px;margin:.75rem 0;object-fit:contain}
 
 .list-input{box-sizing:border-box;width:100%;min-height:6rem;padding:.7rem;border:1px solid #cfcbdc;border-radius:5px;font:inherit}
+
+[hidden]{display:none!important}.list-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem}.article-list{list-style:none;padding:0;border-top:1px solid #e4e0f0}.article-list li{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0;border-bottom:1px solid #e4e0f0}.article-list li div{min-width:0}.article-list strong{display:block;overflow-wrap:anywhere}.article-list span{display:block;color:#888;font-size:.85rem}.article-list button{flex-shrink:0}

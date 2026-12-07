@@ -72,7 +72,8 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
             if (file_put_contents($stage.'/.cms-owned', 'storia') === false) throw new RuntimeException('公開準備に失敗しました。');
             if (is_link($target)) throw new RuntimeException('公開先が不正です。');
             $journal = dataDir().'/publication-pending.json';
-            $record = ['version'=>1, 'public_root'=>$root, 'stage'=>$stage, 'backup'=>$backup, 'had_old'=>file_exists($target), 'top_enabled'=>$newTop !== null, 'top_mode'=>$topMode, 'old_snapshot'=>$previousSnapshot === null ? null : base64_encode($previousSnapshot)];
+            $newSnapshot = json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+            $record = ['version'=>2, 'public_root'=>$root, 'stage'=>$stage, 'backup'=>$backup, 'had_old'=>file_exists($target), 'top_enabled'=>$newTop !== null, 'top_mode'=>$topMode, 'old_top_hash'=>$oldTop === null ? null : hash('sha256', $oldTop), 'new_top_hash'=>$newTop === null ? null : hash('sha256', $newTop), 'old_snapshot'=>$previousSnapshot === null ? null : base64_encode($previousSnapshot), 'new_snapshot_hash'=>hash('sha256', $newSnapshot)];
             atomicWrite($journal, json_encode($record, JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
             if (file_exists($target)) { if (!rename($target, $backup)) throw new RuntimeException('公開先を更新できません。'); $movedOld = true; }
             if (!rename($stage, $target)) { if ($movedOld && !rename($backup, $target)) throw new RuntimeException('公開先を復旧できません。バックアップ: '.$backup); throw new RuntimeException('公開先を更新できません。'); }
@@ -81,7 +82,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                     if (is_link($topPath) || file_get_contents($topPath) !== $oldTop) throw new RuntimeException('トップページが別の操作で変更されました。');
                     replaceTopFile($topPath, $newTop, $topMode); $topChanged = true;
                 }
-                atomicWrite($snapshotFile, json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+                atomicWrite($snapshotFile, $newSnapshot);
             } catch (Throwable $e) {
                 $recovery = [];
                 if ($topChanged) { try { replaceTopFile($topPath, $oldTop, $topMode); $topChanged = false; } catch (Throwable $restore) { $recovery[] = 'トップページ: '.dataDir().'/top-backup.html'; } }
@@ -93,9 +94,9 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
             $committed = true;
         } finally {
             if (is_dir($stage)) removePublishTree($stage);
-            if ($committed && is_dir($backup)) removePublishTree($backup);
             // Clear the journal only after a confirmed commit or a complete rollback.
-            if (isset($journal) && is_file($journal) && ($committed || (!is_dir($backup) && (!$movedOld || is_dir($target)) && !$topChanged))) unlink($journal);
+            if (isset($journal) && is_file($journal) && ($committed || (!is_dir($backup) && (!$movedOld || is_dir($target)) && !$topChanged))) { if (!unlink($journal)) throw new RuntimeException('公開記録を消去できません。'); }
+            if ($committed && is_dir($backup)) removePublishTree($backup);
         }
     });
 }

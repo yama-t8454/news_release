@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/articles.php';
+require_once __DIR__.'/top.php';
 
 /** Publish a complete snapshot under public/news, retaining old files if rendering fails. */
 function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $unpublish = false): void {
@@ -21,7 +22,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
         } else { $snapshots[$id] = $chosen; }
         $stage = $root.'/.news-stage-'.bin2hex(random_bytes(8));
         if (!mkdir($stage, 0755) || !mkdir($stage.'/media', 0755)) throw new RuntimeException('公開準備に失敗しました。');
-        $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false;
+        $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false; $topChanged = false; $oldTop = null; $newTop = null; $topPath = $root.'/index.html'; $topMode = 0;
         try {
             $list = ''; $tagRows = []; $categoryRows = ['news'=>[], 'blog'=>[]]; $base = rtrim($baseUrl, '/');
             uasort($snapshots, fn($a, $b) => strcmp($b['updated'] ?? '', $a['updated'] ?? '') ?: strcmp($a['id'] ?? '', $b['id'] ?? ''));
@@ -55,13 +56,34 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                 $fragment = '<section class="storia-'.h($category).'"><h2>'.h($label).'</h2><ul>'.implode('', array_slice($categoryRows[$category], 0, 5)).'</ul><a href="'.h($base.'/news/').'">一覧を見る →</a></section>';
                 if (file_put_contents($stage.'/embed-'.$category.'.html', $fragment."\n") === false) throw new RuntimeException('埋め込み用HTMLを作成できません。');
             }
+            if (getenv('CMS_UPDATE_TOP') === '1') {
+                if (is_link($topPath) || !is_file($topPath) || !is_writable($topPath)) throw new RuntimeException('トップページを確認できません。');
+                $oldTop = file_get_contents($topPath);
+                if ($oldTop === false) throw new RuntimeException('トップページを読み取れません。');
+                $topMode = fileperms($topPath);
+                if ($topMode === false) throw new RuntimeException('トップページの権限を確認できません。');
+                $newTop = prepareTopHtml($oldTop, ['news'=>trim((string)file_get_contents($stage.'/embed-news.html')), 'blog'=>trim((string)file_get_contents($stage.'/embed-blog.html'))]);
+                atomicWrite(dataDir().'/top-backup.html', $oldTop);
+            }
             if (is_dir($target) && !is_file($target.'/.cms-owned')) throw new RuntimeException('既存の公開先はCMSの管理対象ではありません。');
             if (file_put_contents($stage.'/.cms-owned', 'storia') === false) throw new RuntimeException('公開準備に失敗しました。');
             if (is_link($target)) throw new RuntimeException('公開先が不正です。');
             if (file_exists($target)) { if (!rename($target, $backup)) throw new RuntimeException('公開先を更新できません。'); $movedOld = true; }
             if (!rename($stage, $target)) { if ($movedOld) rename($backup, $target); throw new RuntimeException('公開先を更新できません。'); }
-            try { atomicWrite($snapshotFile, json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)); }
-            catch (Throwable $e) { if (!rename($target, $stage)) throw new RuntimeException('復旧が必要です。バックアップ: '.$backup, 0, $e); if ($movedOld && !rename($backup, $target)) throw new RuntimeException('復旧が必要です。バックアップ: '.$backup, 0, $e); throw $e; }
+            try {
+                if ($newTop !== null) {
+                    if (is_link($topPath) || file_get_contents($topPath) !== $oldTop) throw new RuntimeException('トップページが別の操作で変更されました。');
+                    replaceTopFile($topPath, $newTop, $topMode); $topChanged = true;
+                }
+                atomicWrite($snapshotFile, json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+            } catch (Throwable $e) {
+                $recovery = [];
+                if ($topChanged) { try { replaceTopFile($topPath, $oldTop, $topMode); } catch (Throwable $restore) { $recovery[] = 'トップページ: '.dataDir().'/top-backup.html'; } }
+                if (!rename($target, $stage)) $recovery[] = '公開ページ: '.$backup;
+                elseif ($movedOld && !rename($backup, $target)) $recovery[] = '公開ページ: '.$backup;
+                if ($recovery) throw new RuntimeException('復旧が必要です。'.implode(' ', $recovery), 0, $e);
+                throw $e;
+            }
             $committed = true;
         } finally {
             if (is_dir($stage)) removePublishTree($stage);

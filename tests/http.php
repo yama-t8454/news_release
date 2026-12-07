@@ -33,6 +33,8 @@ if (!str_contains($headers[0] ?? '', '200')) throw new RuntimeException('Publish
 if (!str_contains($body, 'HTTP test') || !str_contains($body, $imageName)) throw new RuntimeException('Published page missing image');
 [$body,$headers]=request('http://127.0.0.1:18090/news/media/'.$imageName);
 if (!str_starts_with((string)$body, "\x89PNG")) throw new RuntimeException('Published image missing');
+$imagePath = $_SERVER['TEST_PUBLIC'].'/news/media/'.$imageName;
+if ((fileperms($imagePath) & 0004) === 0) throw new RuntimeException('Published image is not readable by the web server');
 [$body,$headers]=request($api,['csrf'=>'invalid','action'=>'list'],$cookie);
 if (!str_contains($headers[0] ?? '', '403')) throw new RuntimeException('CSRF not rejected');
 echo "HTTP login, upload, save, publish and CSRF tests passed\n";

@@ -33,7 +33,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                 $body = str_replace('src="../media/', 'src="media/', renderContent($a['blocks']));
                 foreach ($a['blocks'] as $block) if ($block['type'] === 'image') {
                     $dest = $stage.'/media/'.$block['src'];
-                    if (!file_exists($dest) && !copy(dataDir().'/media/'.$block['src'], $dest)) throw new RuntimeException('画像を公開できません。');
+                    if (!file_exists($dest) && (!copy(dataDir().'/media/'.$block['src'], $dest) || !chmod($dest, 0644))) throw new RuntimeException('画像を公開できません。');
                 }
                 $desc = ''; foreach ($a['blocks'] as $block) foreach (($block['runs'] ?? []) as $run) $desc .= $run['text'].' ';
                 $desc = preg_replace('/\s+/u', ' ', trim($desc));

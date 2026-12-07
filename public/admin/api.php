@@ -30,4 +30,4 @@ try {
     } else { http_response_code(400); throw new InvalidArgumentException('操作が不正です。'); }
     echo json_encode(['data'=>$result], JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 } catch (InvalidArgumentException|JsonException $e) { http_response_code(400); echo json_encode(['error'=>'入力内容を確認してください。'], JSON_UNESCAPED_UNICODE); }
-catch (Throwable $e) { error_log($e->getMessage()); http_response_code(500); echo json_encode(['error'=>'処理に失敗しました。'], JSON_UNESCAPED_UNICODE); }
+catch (Throwable $e) { error_log($e->getMessage()); http_response_code(500); $message = file_exists(dataDir().'/publication-pending.json') ? '前回の公開が完了していない可能性があります。管理担当者にご連絡ください。' : '処理に失敗しました。管理担当者にご連絡ください。'; echo json_encode(['error'=>$message], JSON_UNESCAPED_UNICODE); }

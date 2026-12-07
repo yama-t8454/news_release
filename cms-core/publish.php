@@ -10,11 +10,14 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
     $root = realpath($publicRoot);
     if ($root === false || !is_dir($root) || !is_writable($root)) throw new RuntimeException('公開先が書き込みできません。');
     withStorageLock(function () use ($id, $baseUrl, $root, $unpublish): void {
+        if (file_exists(dataDir().'/publication-pending.json')) throw new RuntimeException('前回の公開が中断されました。復旧が必要です。');
         $articles = readArticles(); $chosen = null;
         foreach ($articles as $a) if (($a['id'] ?? '') === $id) { $chosen = $a; break; }
         if (!$unpublish && $chosen === null) throw new InvalidArgumentException('記事が見つかりません。');
         $snapshotFile = dataDir().'/published.json';
-        $snapshots = file_exists($snapshotFile) ? json_decode((string)file_get_contents($snapshotFile), true, 512, JSON_THROW_ON_ERROR) : [];
+        $previousSnapshot = file_exists($snapshotFile) ? file_get_contents($snapshotFile) : null;
+        if ($previousSnapshot === false) throw new RuntimeException('公開データを読み取れません。');
+        $snapshots = $previousSnapshot !== null ? json_decode($previousSnapshot, true, 512, JSON_THROW_ON_ERROR) : [];
         if (!is_array($snapshots)) throw new RuntimeException('公開データが不正です。');
         if ($unpublish) {
             if (!isset($snapshots[$id])) throw new InvalidArgumentException('公開中の記事が見つかりません。');
@@ -68,6 +71,9 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
             if (is_dir($target) && !is_file($target.'/.cms-owned')) throw new RuntimeException('既存の公開先はCMSの管理対象ではありません。');
             if (file_put_contents($stage.'/.cms-owned', 'storia') === false) throw new RuntimeException('公開準備に失敗しました。');
             if (is_link($target)) throw new RuntimeException('公開先が不正です。');
+            $journal = dataDir().'/publication-pending.json';
+            $record = ['version'=>1, 'public_root'=>$root, 'stage'=>$stage, 'backup'=>$backup, 'had_old'=>file_exists($target), 'top_enabled'=>$newTop !== null, 'top_mode'=>$topMode, 'old_snapshot'=>$previousSnapshot === null ? null : base64_encode($previousSnapshot)];
+            atomicWrite($journal, json_encode($record, JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
             if (file_exists($target)) { if (!rename($target, $backup)) throw new RuntimeException('公開先を更新できません。'); $movedOld = true; }
             if (!rename($stage, $target)) { if ($movedOld && !rename($backup, $target)) throw new RuntimeException('公開先を復旧できません。バックアップ: '.$backup); throw new RuntimeException('公開先を更新できません。'); }
             try {
@@ -78,7 +84,7 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                 atomicWrite($snapshotFile, json_encode($snapshots, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
             } catch (Throwable $e) {
                 $recovery = [];
-                if ($topChanged) { try { replaceTopFile($topPath, $oldTop, $topMode); } catch (Throwable $restore) { $recovery[] = 'トップページ: '.dataDir().'/top-backup.html'; } }
+                if ($topChanged) { try { replaceTopFile($topPath, $oldTop, $topMode); $topChanged = false; } catch (Throwable $restore) { $recovery[] = 'トップページ: '.dataDir().'/top-backup.html'; } }
                 if (!rename($target, $stage)) $recovery[] = '公開ページ: '.$backup;
                 elseif ($movedOld && !rename($backup, $target)) $recovery[] = '公開ページ: '.$backup;
                 if ($recovery) throw new RuntimeException('復旧が必要です。'.implode(' ', $recovery), 0, $e);
@@ -88,6 +94,8 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
         } finally {
             if (is_dir($stage)) removePublishTree($stage);
             if ($committed && is_dir($backup)) removePublishTree($backup);
+            // Clear the journal only after a confirmed commit or a complete rollback.
+            if (isset($journal) && is_file($journal) && ($committed || (!is_dir($backup) && (!$movedOld || is_dir($target)) && !$topChanged))) unlink($journal);
         }
     });
 }

@@ -35,3 +35,6 @@ $('save').onclick=async()=>{ try { const blocks=[...$('blocks').children].map(no
 edit(); refresh().catch(e=>message(e.message));
 
 $('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};
+
+$('unpublish').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を非公開にしますか？'))return;await api('unpublish',{id});message('記事を非公開にしました。');}catch(e){message(e.message);}};
+$('delete').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を削除しますか？ 公開中の場合は先に非公開にしてください。'))return;await api('delete',{id});edit();await refresh();message('記事を削除しました。');}catch(e){message(e.message);}};

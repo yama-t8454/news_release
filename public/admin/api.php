@@ -16,10 +16,14 @@ try {
         $article = json_decode($_POST['article'], true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($article)) throw new InvalidArgumentException('記事データが不正です。');
         $result = storeArticle($article);
-    } elseif ($action === 'publish') {
+    } elseif ($action === 'delete') {
+        if (!isset($_POST['id']) || !is_string($_POST['id'])) throw new InvalidArgumentException('記事IDが不正です。');
+        deleteArticle($_POST['id']);
+        $result = ['deleted'=>true];
+    } elseif ($action === 'publish' || $action === 'unpublish') {
         $siteUrl = getenv('CMS_SITE_URL');
         if (!$siteUrl || !isset($_POST['id']) || !is_string($_POST['id'])) throw new InvalidArgumentException('公開設定が不正です。');
-        publishArticle($_POST['id'], $siteUrl, __DIR__.'/..');
+        publishArticle($_POST['id'], $siteUrl, __DIR__.'/..', $action === 'unpublish');
         $result = ['published'=>true];
     } elseif ($action === 'upload') {
         $result = ['name'=>storeImage($_FILES['image'] ?? [])];

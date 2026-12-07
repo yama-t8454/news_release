@@ -26,3 +26,17 @@ function storeArticle(array $article): array {
         return $item;
     });
 }
+
+function deleteArticle(string $id): void {
+    if (!preg_match('/\A[a-f0-9]{32}\z/', $id)) throw new InvalidArgumentException('記事IDが不正です。');
+    withStorageLock(function () use ($id): void {
+        $path = dataDir().'/published.json';
+        $published = file_exists($path) ? json_decode((string)file_get_contents($path), true, 512, JSON_THROW_ON_ERROR) : [];
+        if (!is_array($published)) throw new RuntimeException('公開データが不正です。');
+        if (isset($published[$id])) throw new InvalidArgumentException('先に記事を非公開にしてください。');
+        $articles = readArticles();
+        $filtered = array_values(array_filter($articles, fn($item) => ($item['id'] ?? null) !== $id));
+        if (count($filtered) === count($articles)) throw new InvalidArgumentException('記事が見つかりません。');
+        saveArticles($filtered);
+    });
+}

@@ -3,19 +3,22 @@ declare(strict_types=1);
 require_once __DIR__.'/articles.php';
 
 /** Publish a complete snapshot under public/news, retaining old files if rendering fails. */
-function publishArticle(string $id, string $baseUrl, string $publicRoot): void {
+function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $unpublish = false): void {
     if (!preg_match('/\A[a-f0-9]{32}\z/', $id)) throw new InvalidArgumentException('Invalid ID');
     if (!filter_var($baseUrl, FILTER_VALIDATE_URL) || parse_url($baseUrl, PHP_URL_SCHEME) !== 'https' || parse_url($baseUrl, PHP_URL_QUERY) !== null || parse_url($baseUrl, PHP_URL_FRAGMENT) !== null) throw new RuntimeException('公開URLの設定を確認してください。');
     $root = realpath($publicRoot);
     if ($root === false || !is_dir($root) || !is_writable($root)) throw new RuntimeException('公開先が書き込みできません。');
-    withStorageLock(function () use ($id, $baseUrl, $root): void {
+    withStorageLock(function () use ($id, $baseUrl, $root, $unpublish): void {
         $articles = readArticles(); $chosen = null;
         foreach ($articles as $a) if (($a['id'] ?? '') === $id) { $chosen = $a; break; }
-        if ($chosen === null) throw new InvalidArgumentException('記事が見つかりません。');
+        if (!$unpublish && $chosen === null) throw new InvalidArgumentException('記事が見つかりません。');
         $snapshotFile = dataDir().'/published.json';
         $snapshots = file_exists($snapshotFile) ? json_decode((string)file_get_contents($snapshotFile), true, 512, JSON_THROW_ON_ERROR) : [];
         if (!is_array($snapshots)) throw new RuntimeException('公開データが不正です。');
-        $snapshots[$id] = $chosen;
+        if ($unpublish) {
+            if (!isset($snapshots[$id])) throw new InvalidArgumentException('公開中の記事が見つかりません。');
+            unset($snapshots[$id]);
+        } else { $snapshots[$id] = $chosen; }
         $stage = $root.'/.news-stage-'.bin2hex(random_bytes(8));
         if (!mkdir($stage, 0755) || !mkdir($stage.'/media', 0755)) throw new RuntimeException('公開準備に失敗しました。');
         $target = $root.'/news'; $backup = $root.'/.news-backup-'.bin2hex(random_bytes(8)); $movedOld = false; $committed = false;

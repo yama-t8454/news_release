@@ -31,6 +31,10 @@ function renderContent(array $blocks): string {
             if (!is_array($run) || !isset($run['text']) || !is_string($run['text']) || strlen($run['text']) > 100000) throw new InvalidArgumentException('本文の形式が不正です。');
             $text = nl2br(h($run['text']), false);
             if (($run['bold'] ?? false) === true) $text = '<strong>'.$text.'</strong>';
+            if (isset($run['color'])) {
+                if (!is_string($run['color']) || !in_array($run['color'], ['red','blue','green','orange'], true)) throw new InvalidArgumentException('文字色が不正です。');
+                $text = '<span class="cms-color-'.h($run['color']).'">'.$text.'</span>';
+            }
             if (isset($run['href'])) {
                 $href = $run['href'];
                 if (!is_string($href) || !filter_var($href, FILTER_VALIDATE_URL) || !in_array(strtolower((string)parse_url($href, PHP_URL_SCHEME)), ['http','https'], true)) throw new InvalidArgumentException('リンクはhttpまたはhttpsのURLを指定してください。');

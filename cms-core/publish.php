@@ -41,7 +41,8 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
                 $desc = ''; foreach ($a['blocks'] as $block) foreach (($block['runs'] ?? []) as $run) $desc .= $run['text'].' ';
                 $desc = preg_replace('/\s+/u', ' ', trim($desc));
                 preg_match('/\A.{0,120}/us', $desc, $m); $desc = $m[0] ?? '';
-                $head = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($a['title']).'</title><meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($url).'"></head><body>';
+                if (!is_file($stage.'/style.css') && !copy(__DIR__.'/article.css', $stage.'/style.css')) throw new RuntimeException('スタイルを作成できません。');
+                $head = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>'.h($a['title']).'</title><meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($url).'"></head><body>';
                 $tagLinks = ''; foreach ($a['tags'] as $tag) { $tagId = substr(hash('sha256', $tag), 0, 32); $tagLinks .= '<a href="tag-'.$tagId.'.html">#'.h($tag).'</a> '; $tagRows[$tag][] = '<li><a href="'.h($key).'.html">'.h($a['title']).'</a></li>'; }
                 $html = $head.'<main><p><a href="./">一覧へ</a></p><article><h1>'.h($a['title']).'</h1><time datetime="'.h($a['updated']).'">'.h($a['updated']).'</time><p>'.$tagLinks.'</p>'.$body.'</article></main></body></html>';
                 if (file_put_contents($stage.'/'.$key.'.html', $html) === false) throw new RuntimeException('ページを作成できません。');

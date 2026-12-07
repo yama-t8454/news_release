@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const csrf = $('cms').dataset.csrf;
-let articles = [], id = null, dirty = false;
+let articles = [], knownTags = [], id = null, dirty = false;
 async function api(action, fields = {}) {
   const data = new FormData(); data.set('action', action); data.set('csrf', csrf);
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
@@ -62,9 +62,19 @@ function edit(article) {
   if (!$('blocks').children.length) block('paragraph'); dirty=false;
 }
 function showList() { $('editor-view').hidden=true; $('list-view').hidden=false; }
-function openEditor(article) { edit(article); $('form-heading').textContent=article?'記事を編集':'新しい記事'; $('list-view').hidden=true; $('editor-view').hidden=false; $('title').focus(); }
+function openEditor(article) { edit(article); $('form-heading').textContent=article?'記事を編集':'新しい記事'; $('list-view').hidden=true; $('editor-view').hidden=false; renderTags(); $('title').focus(); }
+function selectedTags() { return $('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean); }
+function renderTags() {
+  const selected=selectedTags(); $('tag-suggestions').replaceChildren(); $('tag-empty').hidden=knownTags.length>0;
+  for (const tag of knownTags) {
+    const chip=document.createElement('button'); chip.type='button'; chip.className='tag-chip'; chip.textContent='#'+tag;
+    chip.setAttribute('aria-pressed',String(selected.includes(tag)));
+    chip.onclick=()=>{const current=selectedTags(); const index=current.indexOf(tag); if(index>=0) current.splice(index,1); else {if(current.length>=10){message('タグは10個までです。');return;} current.push(tag);} $('tags').value=current.join(', ');dirty=true;renderTags();};
+    $('tag-suggestions').append(chip);
+  }
+}
 async function refresh() {
-  articles=await api('list'); $('article-list').replaceChildren(); $('list-empty').hidden=articles.length>0;
+  [articles,knownTags]=await Promise.all([api('list'),api('tags')]); renderTags(); $('article-list').replaceChildren(); $('list-empty').hidden=articles.length>0;
   for (const article of articles) {
     const li=document.createElement('li'); const info=document.createElement('div');
     const title=document.createElement('strong'); title.textContent=article.title; info.append(title);
@@ -75,10 +85,10 @@ async function refresh() {
 function mayDiscard() { return !dirty || confirm('保存していない変更があります。移動しますか？'); }
 $('new').onclick=()=>{if(mayDiscard())openEditor();};
 $('back').onclick=()=>{if(mayDiscard()){dirty=false;showList();}};
-for(const name of ['title','category','tags']) $(name).addEventListener('input',()=>{dirty=true;});
+for(const name of ['title','category','tags']) $(name).addEventListener('input',()=>{dirty=true; if(name==='tags')renderTags();});
 $('add-paragraph').onclick=()=>{block('paragraph');dirty=true;}; $('add-heading').onclick=()=>{block('heading');dirty=true;}; $('add-list').onclick=()=>{block('list');dirty=true;};
 $('upload').onclick=async()=>{try{const file=$('image').files[0];if(!file)throw new Error('画像を選択してください。');const result=await api('upload',{image:file});const input=block('image',$('alt').value);input.dataset.src=result.name;input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(result.name);$('image').value='';$('alt').value='';dirty=true;message('画像を追加しました。');}catch(e){message(e.message);}};
-function articleData(){const blocks=[...$('blocks').children].map(node=>{if(node.dataset.type==='image'){const input=node.querySelector('input');return {type:'image',src:input.dataset.src,alt:input.value};} if(node.dataset.type==='list')return {type:'list',items:node.querySelector('textarea').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}; return {type:node.dataset.type,runs:readRuns(node.querySelector('.rich-input'))};});return {id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks};}
+function articleData(){const blocks=[...$('blocks').children].map(node=>{if(node.dataset.type==='image'){const input=node.querySelector('input');return {type:'image',src:input.dataset.src,alt:input.value};} if(node.dataset.type==='list')return {type:'list',items:node.querySelector('textarea').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}; return {type:node.dataset.type,runs:readRuns(node.querySelector('.rich-input'))};});return {id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:selectedTags(),blocks};}
 $('preview').onclick=()=>{try{const form=document.createElement('form');form.method='post';form.action='preview.php';form.target='_blank';for(const [name,value] of Object.entries({csrf,article:JSON.stringify(articleData())})){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input);}document.body.append(form);form.submit();form.remove();}catch(e){message(e.message);}};
 $('save').onclick=async()=>{try{const result=await api('save',{article:JSON.stringify(articleData())});id=result.id;dirty=false;await refresh();message('下書きを保存しました。');}catch(e){message(e.message);}};
 $('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(dirty)throw new Error('変更を保存してから公開してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};

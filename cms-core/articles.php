@@ -22,9 +22,29 @@ function validateArticle(array $article): array {
     }
     return ['tags'=>$clean, 'id'=>$id, 'title'=>trim($title), 'category'=>$category, 'blocks'=>$blocks, 'updated'=>date('Y-m-d')];
 }
+/** Retain a reusable tag catalog even when the last article is deleted. */
+function readKnownTags(array $articles): array {
+    $path = dataDir().'/tags.json';
+    $stored = file_exists($path) ? json_decode((string)file_get_contents($path), true, 512, JSON_THROW_ON_ERROR) : [];
+    if (!is_array($stored) || !array_is_list($stored)) throw new RuntimeException('タグデータが不正です。');
+    $all = $stored;
+    foreach ($articles as $article) foreach (($article['tags'] ?? []) as $tag) $all[] = $tag;
+    $tags = [];
+    foreach ($all as $tag) {
+        if (!is_string($tag) || !preg_match('/\A[\p{L}\p{N}_-]{1,30}\z/u', $tag)) throw new RuntimeException('タグデータが不正です。');
+        if (!in_array($tag, $tags, true)) $tags[] = $tag;
+    }
+    return $tags;
+}
+function rememberTags(array $articles, array $additional = []): void {
+    $tags = readKnownTags($articles);
+    foreach ($additional as $tag) if (!in_array($tag, $tags, true)) $tags[] = $tag;
+    atomicWrite(dataDir().'/tags.json', json_encode($tags, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+}
 function storeArticle(array $article): array {
     return withStorageLock(function () use ($article): array {
         $item = validateArticle($article); $articles = readArticles(); $found = false;
+        rememberTags($articles, $item['tags']);
         foreach ($articles as &$existing) if (($existing['id'] ?? null) === $item['id']) { $existing = $item; $found = true; break; }
         unset($existing);
         if (!$found) $articles[] = $item;
@@ -43,6 +63,7 @@ function deleteArticle(string $id): void {
         $articles = readArticles();
         $filtered = array_values(array_filter($articles, fn($item) => ($item['id'] ?? null) !== $id));
         if (count($filtered) === count($articles)) throw new InvalidArgumentException('記事が見つかりません。');
+        rememberTags($articles);
         saveArticles($filtered);
     });
 }

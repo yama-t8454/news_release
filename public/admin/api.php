@@ -11,6 +11,7 @@ verifyCsrf();
 try {
     $action = $_POST['action'] ?? '';
     if ($action === 'list') $result = withStorageLock(fn() => readArticles());
+    elseif ($action === 'tags') $result = withStorageLock(fn() => readKnownTags(readArticles()));
     elseif ($action === 'save') {
         if (!isset($_POST['article']) || !is_string($_POST['article']) || strlen($_POST['article']) > 1000000) throw new InvalidArgumentException('記事データが不正です。');
         $article = json_decode($_POST['article'], true, 512, JSON_THROW_ON_ERROR);

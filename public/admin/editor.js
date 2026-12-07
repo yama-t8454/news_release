@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const csrf = $('cms').dataset.csrf;
-let articles = [], id = null;
+let articles = [], id = null, dirty = false;
 async function api(action, fields = {}) {
   const data = new FormData(); data.set('action', action); data.set('csrf', csrf);
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
@@ -9,32 +9,65 @@ async function api(action, fields = {}) {
   const json = await response.json(); if (!response.ok) throw new Error(json.error || 'エラーが発生しました。'); return json.data;
 }
 function message(text) { $('message').textContent = text; }
+function button(text, action) { const b=document.createElement('button'); b.type='button'; b.textContent=text; b.addEventListener('mousedown',e=>e.preventDefault()); b.onclick=action; return b; }
+function validLink(value) { try { const url=new URL(value); return ['http:','https:'].includes(url.protocol) ? url.href : null; } catch { return null; } }
+function selectionIn(editor) { const selection=window.getSelection(); return selection && selection.rangeCount && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode) && !selection.isCollapsed; }
+function addRuns(editor, runs) {
+  for (const run of runs) {
+    let el=document.createTextNode(run.text || '');
+    if (run.bold) { const b=document.createElement('strong'); b.append(el); el=b; }
+    if (run.href && validLink(run.href)) { const a=document.createElement('a'); a.href=run.href; a.append(el); el=a; }
+    editor.append(el);
+  }
+}
+// Convert editor DOM to a small structured format. Unknown markup is flattened to text;
+// the server independently validates and escapes every value before publication.
+function readRuns(editor) {
+  const runs=[];
+  function walk(node, bold=false, href=null) {
+    if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue) runs.push({text:node.nodeValue,...(bold?{bold:true}:{}),...(href?{href}:{})}); return; }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.tagName === 'BR') { runs.push({text:'\n',...(bold?{bold:true}:{}),...(href?{href}:{})}); return; }
+    const nextBold=bold || ['B','STRONG'].includes(node.tagName);
+    const nextHref=node.tagName === 'A' ? validLink(node.getAttribute('href')) : href;
+    const isBlock=node!==editor && ['DIV','P'].includes(node.tagName);
+    if (isBlock && runs.length && !runs[runs.length-1].text.endsWith('\n')) runs.push({text:'\n'});
+    for (const child of node.childNodes) walk(child,nextBold,nextHref);
+  }
+  walk(editor); return runs.length ? runs : [{text:''}];
+}
 function block(type, value = '') {
-  const wrap = document.createElement('div'); wrap.dataset.type = type;
-  const label = document.createElement('label'); label.textContent = type === 'heading' ? '見出し ' : type === 'image' ? '画像の説明 ' : '段落 ';
-  const input = document.createElement(type === 'paragraph' ? 'textarea' : 'input'); input.value = value;
-  if (type === 'image') input.dataset.src = '';
-  label.append(input); wrap.append(label);
-  const remove = document.createElement('button'); remove.type='button'; remove.textContent='削除'; remove.onclick=()=>wrap.remove(); wrap.append(remove); $('blocks').append(wrap); return input;
+  const wrap=document.createElement('section'); wrap.className='editor-block'; wrap.dataset.type=type;
+  const label=document.createElement('div'); label.className='block-label'; label.textContent=type==='heading'?'見出し':type==='image'?'画像':'段落'; wrap.append(label);
+  let input;
+  if (type==='image') {
+    const l=document.createElement('label'); l.textContent='画像の説明 '; input=document.createElement('input'); input.value=value; input.dataset.src=''; l.append(input); wrap.append(l); const preview=document.createElement('img'); preview.className='image-preview'; preview.alt='追加した画像'; wrap.append(preview);
+  } else {
+    const tools=document.createElement('div'); tools.className='editor-toolbar';
+    input=document.createElement('div'); input.className='rich-input'; input.contentEditable='true'; input.setAttribute('role','textbox'); input.setAttribute('aria-label',type==='heading'?'見出し':'本文'); input.setAttribute('aria-multiline','true');
+    addRuns(input, Array.isArray(value)?value:[{text:value}]);
+    tools.append(button('太字',()=>{ if(!selectionIn(input)){message('太字にする文字を選択してください。');return;} document.execCommand('bold'); dirty=true; input.focus(); }));
+    tools.append(button('リンク',()=>{ if(!selectionIn(input)){message('リンクにする文字を選択してください。');return;} const selection=window.getSelection(), range=selection.getRangeAt(0).cloneRange(); const entered=prompt('リンク先のURLを入力してください（https:// または http://）'); if(entered===null)return; const url=validLink(entered.trim()); if(!url){message('httpまたはhttpsで始まるURLを入力してください。');return;} input.focus(); selection.removeAllRanges(); selection.addRange(range); document.execCommand('createLink',false,url); dirty=true; }));
+    input.addEventListener('paste', e=>{e.preventDefault(); document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));});
+    input.addEventListener('input',()=>{dirty=true;}); wrap.append(tools,input);
+  }
+  input.addEventListener('input',()=>{dirty=true;});
+  wrap.append(button('この項目を削除',()=>{wrap.remove();dirty=true;})); $('blocks').append(wrap); return input;
 }
 function edit(article) {
-  id = article?.id || null; $('title').value = article?.title || ''; $('category').value = article?.category || 'news'; $('tags').value = (article?.tags || []).join(', '); $('blocks').replaceChildren();
-  for (const b of article?.blocks || []) { const input = block(b.type, b.type === 'image' ? b.alt : b.runs.map(r => r.text).join('')); if (b.type === 'image') input.dataset.src = b.src; else { input.dataset.originalRuns = JSON.stringify(b.runs); input.dataset.originalText = input.value; } }
-  if (!$('blocks').children.length) block('paragraph');
+  id=article?.id||null; $('title').value=article?.title||''; $('category').value=article?.category||'news'; $('tags').value=(article?.tags||[]).join(', '); $('blocks').replaceChildren();
+  for (const b of article?.blocks||[]) { const input=block(b.type,b.type==='image'?b.alt:b.runs); if(b.type==='image'){input.dataset.src=b.src; input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(b.src);} }
+  if (!$('blocks').children.length) block('paragraph'); dirty=false;
 }
-async function refresh() {
-  articles = await api('list'); $('article-list').replaceChildren(new Option('新しい記事', ''));
-  for (const article of articles) $('article-list').add(new Option(article.title, article.id));
-  $('article-list').value = id || '';
-}
-$('article-list').onchange = () => edit(articles.find(a => a.id === $('article-list').value));
-$('new').onclick = () => { edit(); $('article-list').value=''; };
-$('add-paragraph').onclick=()=>block('paragraph'); $('add-heading').onclick=()=>block('heading');
-$('upload').onclick=async()=>{ try { const file=$('image').files[0]; if(!file) throw new Error('画像を選択してください。'); const result=await api('upload',{image:file}); const input=block('image',$('alt').value); input.dataset.src=result.name; $('image').value=''; $('alt').value=''; message('画像を追加しました。'); } catch(e){message(e.message);} };
-$('save').onclick=async()=>{ try { const formattedChanged=[...$('blocks').children].some(node=>{const input=node.querySelector('input,textarea');if(!input.dataset.originalRuns || input.value===input.dataset.originalText)return false;return JSON.parse(input.dataset.originalRuns).some(run=>run.bold||run.href);});if(formattedChanged&&!confirm('変更した段落の太字やリンクは解除されます。続けますか？'))return;const blocks=[...$('blocks').children].map(node=>{const input=node.querySelector('input,textarea');return node.dataset.type==='image'?{type:'image',src:input.dataset.src,alt:input.value}:{type:node.dataset.type,runs:input.dataset.originalRuns && input.value === input.dataset.originalText ? JSON.parse(input.dataset.originalRuns) : [{text:input.value}]};}); const result=await api('save',{article:JSON.stringify({id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks})}); id=result.id; await refresh(); message('下書きを保存しました。'); } catch(e){message(e.message);} };
-edit(); refresh().catch(e=>message(e.message));
-
-$('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};
-
+async function refresh() { articles=await api('list'); $('article-list').replaceChildren(new Option('新しい記事','')); for(const article of articles) $('article-list').add(new Option(article.title,article.id)); $('article-list').value=id||''; }
+function mayDiscard() { return !dirty || confirm('保存していない変更があります。移動しますか？'); }
+$('article-list').onchange=()=>{if(!mayDiscard()){ $('article-list').value=id||'';return; } edit(articles.find(a=>a.id===$('article-list').value));};
+$('new').onclick=()=>{if(!mayDiscard())return;edit();$('article-list').value='';};
+for(const name of ['title','category','tags']) $(name).addEventListener('input',()=>{dirty=true;});
+$('add-paragraph').onclick=()=>{block('paragraph');dirty=true;}; $('add-heading').onclick=()=>{block('heading');dirty=true;};
+$('upload').onclick=async()=>{try{const file=$('image').files[0];if(!file)throw new Error('画像を選択してください。');const result=await api('upload',{image:file});const input=block('image',$('alt').value);input.dataset.src=result.name;input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(result.name);$('image').value='';$('alt').value='';dirty=true;message('画像を追加しました。');}catch(e){message(e.message);}};
+$('save').onclick=async()=>{try{const blocks=[...$('blocks').children].map(node=>{if(node.dataset.type==='image'){const input=node.querySelector('input');return {type:'image',src:input.dataset.src,alt:input.value};} return {type:node.dataset.type,runs:readRuns(node.querySelector('.rich-input'))};});const result=await api('save',{article:JSON.stringify({id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks})});id=result.id;dirty=false;await refresh();message('下書きを保存しました。');}catch(e){message(e.message);}};
+$('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(dirty)throw new Error('変更を保存してから公開してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};
 $('unpublish').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を非公開にしますか？'))return;await api('unpublish',{id});message('記事を非公開にしました。');}catch(e){message(e.message);}};
 $('delete').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を削除しますか？ 公開中の場合は先に非公開にしてください。'))return;await api('delete',{id});edit();await refresh();message('記事を削除しました。');}catch(e){message(e.message);}};
+edit(); refresh().catch(e=>message(e.message));

@@ -24,6 +24,10 @@ $parts .= "--$boundary\r\nContent-Disposition: form-data; name=\"image\"; filena
 $ctx=stream_context_create(['http'=>['method'=>'POST','ignore_errors'=>true,'header'=>"Cookie: $cookie\r\nContent-Type: multipart/form-data; boundary=$boundary\r\n",'content'=>$parts]]);
 $uploaded=json_decode((string)file_get_contents($api,false,$ctx),true); $imageName=$uploaded['data']['name'] ?? '';
 if (!preg_match('/\A[a-f0-9]{32}\.png\z/', $imageName)) throw new RuntimeException('Image upload failed: '.json_encode($uploaded));
+[$privateImage,$headers]=request('http://127.0.0.1:18090/admin/media.php?name='.$imageName, null, $cookie);
+if (!str_starts_with((string)$privateImage, "\x89PNG")) throw new RuntimeException('Authenticated image preview failed');
+[$privateImage,$headers]=request('http://127.0.0.1:18090/admin/media.php?name='.$imageName);
+if (!str_contains($headers[0] ?? '', '401')) throw new RuntimeException('Unauthenticated image preview allowed');
 $id=str_repeat('a',32); $article=['id'=>$id,'title'=>'HTTP test','category'=>'news','blocks'=>[['type'=>'paragraph','runs'=>[['text'=>'hello']]],['type'=>'image','src'=>$imageName,'alt'=>'test image']]];
 [$body,$headers]=request($api,['csrf'=>$matches[1], 'action'=>'save', 'article'=>json_encode($article)],$cookie);
 if (!str_contains($headers[0] ?? '', '200') || !str_contains($body, $id)) throw new RuntimeException('Save failed: '.$body);

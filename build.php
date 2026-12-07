@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+// ビルド処理をWeb経由で実行させない。
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden');
+}
 // PHP 8.3+: JSONから公開用の静的HTMLを生成する。
 $config = require __DIR__ . '/config.php';
 $siteUrl = rtrim((string) $config['site_url'], '/');
@@ -12,8 +17,9 @@ if (!is_array($data) || !array_is_list($data)) throw new RuntimeException('記�
 $published = []; $ids = [];
 foreach ($data as $item) {
     if (!is_array($item) || !isset($item['id'], $item['title'], $item['body'], $item['category'], $item['status'], $item['updated']) || !is_string($item['id']) || !preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\z/', $item['id'])) throw new RuntimeException('記事に必要な項目、またはIDが不正です。');
-    if (isset($ids[$item['id']])) throw new RuntimeException('記事IDが重複しています: ' . $item['id']);
-    $ids[$item['id']] = true;
+    if (strtolower($item['id']) === 'index') throw new RuntimeException('記事ID index は一覧ページ用に予約されています。');
+    if (isset($ids[strtolower($item['id'])])) throw new RuntimeException('記事IDが重複しています: ' . $item['id']);
+    $ids[strtolower($item['id'])] = true;
     if (!is_string($item['title']) || trim($item['title']) === '' || !is_string($item['body']) || trim($item['body']) === '' || !in_array($item['category'], ['news','blog'], true) || !in_array($item['status'], ['published','draft'], true) || !is_string($item['updated']) || !preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $item['updated'])) throw new RuntimeException('記事の内容が不正です: ' . $item['id']);
     if ($item['status'] === 'published') $published[] = $item;
 }

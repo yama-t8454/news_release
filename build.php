@@ -51,6 +51,11 @@ foreach ($published as $a) {
 }
 $snippet = '<!-- このHTMLを既存ページの表示したい場所に貼り付けてください。 -->' . "\n" . '<section class="storia-news"><h2>新着情報</h2><ul>'.implode('', array_map(fn($a) => row($a, $siteUrl), array_slice(array_values(array_filter($published, fn($a) => $a['category']==='news')), 0, 5))).'</ul><a href="'.h($siteUrl.'/news/').'">一覧を見る →</a></section>' . "\n";
 file_put_contents($dir.'/embed.html', $snippet);
+foreach (['news'=>'新着情報', 'blog'=>'ブログ'] as $category => $label) {
+    $items = array_slice(array_values(array_filter($published, fn($a) => $a['category'] === $category)), 0, 5);
+    $fragment = '<section class="storia-'.h($category).'"><h2>'.h($label).'</h2><ul>'.implode('', array_map(fn($a) => row($a, $siteUrl), $items)).'</ul><a href="'.h($siteUrl.'/news/').'">一覧を見る →</a></section>';
+    file_put_contents($dir.'/embed-'.$category.'.html', $fragment."\n");
+}
 $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 foreach ($urls as [$url,$date]) $xml .= '<url><loc>'.h($url).'</loc>'.($date ? '<lastmod>'.h($date).'</lastmod>' : '').'</url>';
 file_put_contents($dir.'/sitemap.xml', $xml.'</urlset>' . "\n");

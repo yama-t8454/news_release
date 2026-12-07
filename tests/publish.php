@@ -11,6 +11,7 @@ if (!str_contains(file_get_contents($root.'/news/index.html'), '公開テスト'
 file_put_contents($root.'/news/custom.txt', 'test');
 try { publishArticle($id, 'javascript:bad', $root); throw new RuntimeException('Invalid URL accepted'); } catch (RuntimeException $e) { if ($e->getMessage() === 'Invalid URL accepted') throw $e; }
 if (!file_exists($root.'/news/custom.txt')) throw new RuntimeException('Existing site lost');
+if (!str_contains(file_get_contents($root.'/news/embed-news.html'), '公開テスト') || str_contains(file_get_contents($root.'/news/embed-blog.html'), '公開テスト')) throw new RuntimeException('Category fragments failed');
 $old = file_get_contents($root.'/news/'.$id.'.html');
 storeArticle(['id'=>$id,'title'=>'下書き変更','category'=>'news','blocks'=>[['type'=>'paragraph','runs'=>[['text'=>'編集後']]]]]);
 if (file_get_contents($root.'/news/'.$id.'.html') !== $old) throw new RuntimeException('Draft changed published page');

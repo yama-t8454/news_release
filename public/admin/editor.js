@@ -38,10 +38,12 @@ function readRuns(editor) {
 }
 function block(type, value = '') {
   const wrap=document.createElement('section'); wrap.className='editor-block'; wrap.dataset.type=type;
-  const label=document.createElement('div'); label.className='block-label'; label.textContent=type==='heading'?'見出し':type==='image'?'画像':'段落'; wrap.append(label);
+  const label=document.createElement('div'); label.className='block-label'; label.textContent=type==='heading'?'見出し':type==='image'?'画像':type==='list'?'箇条書き':'段落'; wrap.append(label);
   let input;
   if (type==='image') {
     const l=document.createElement('label'); l.textContent='画像の説明 '; input=document.createElement('input'); input.value=value; input.dataset.src=''; l.append(input); wrap.append(l); const preview=document.createElement('img'); preview.className='image-preview'; preview.alt='追加した画像'; wrap.append(preview);
+  } else if (type==='list') {
+    input=document.createElement('textarea'); input.className='list-input'; input.setAttribute('aria-label','箇条書き（1行に1項目）'); input.placeholder='1行に1項目を入力'; input.value=Array.isArray(value)?value.join('\n'):value; wrap.append(input);
   } else {
     const tools=document.createElement('div'); tools.className='editor-toolbar';
     input=document.createElement('div'); input.className='rich-input'; input.contentEditable='true'; input.setAttribute('role','textbox'); input.setAttribute('aria-label',type==='heading'?'見出し':'本文'); input.setAttribute('aria-multiline','true');
@@ -56,7 +58,7 @@ function block(type, value = '') {
 }
 function edit(article) {
   id=article?.id||null; $('title').value=article?.title||''; $('category').value=article?.category||'news'; $('tags').value=(article?.tags||[]).join(', '); $('blocks').replaceChildren();
-  for (const b of article?.blocks||[]) { const input=block(b.type,b.type==='image'?b.alt:b.runs); if(b.type==='image'){input.dataset.src=b.src; input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(b.src);} }
+  for (const b of article?.blocks||[]) { const input=block(b.type,b.type==='image'?b.alt:b.type==='list'?b.items:b.runs); if(b.type==='image'){input.dataset.src=b.src; input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(b.src);} }
   if (!$('blocks').children.length) block('paragraph'); dirty=false;
 }
 async function refresh() { articles=await api('list'); $('article-list').replaceChildren(new Option('新しい記事','')); for(const article of articles) $('article-list').add(new Option(article.title,article.id)); $('article-list').value=id||''; }
@@ -64,9 +66,11 @@ function mayDiscard() { return !dirty || confirm('保存していない変更が
 $('article-list').onchange=()=>{if(!mayDiscard()){ $('article-list').value=id||'';return; } edit(articles.find(a=>a.id===$('article-list').value));};
 $('new').onclick=()=>{if(!mayDiscard())return;edit();$('article-list').value='';};
 for(const name of ['title','category','tags']) $(name).addEventListener('input',()=>{dirty=true;});
-$('add-paragraph').onclick=()=>{block('paragraph');dirty=true;}; $('add-heading').onclick=()=>{block('heading');dirty=true;};
+$('add-paragraph').onclick=()=>{block('paragraph');dirty=true;}; $('add-heading').onclick=()=>{block('heading');dirty=true;}; $('add-list').onclick=()=>{block('list');dirty=true;};
 $('upload').onclick=async()=>{try{const file=$('image').files[0];if(!file)throw new Error('画像を選択してください。');const result=await api('upload',{image:file});const input=block('image',$('alt').value);input.dataset.src=result.name;input.closest('.editor-block').querySelector('img').src='media.php?name='+encodeURIComponent(result.name);$('image').value='';$('alt').value='';dirty=true;message('画像を追加しました。');}catch(e){message(e.message);}};
-$('save').onclick=async()=>{try{const blocks=[...$('blocks').children].map(node=>{if(node.dataset.type==='image'){const input=node.querySelector('input');return {type:'image',src:input.dataset.src,alt:input.value};} return {type:node.dataset.type,runs:readRuns(node.querySelector('.rich-input'))};});const result=await api('save',{article:JSON.stringify({id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks})});id=result.id;dirty=false;await refresh();message('下書きを保存しました。');}catch(e){message(e.message);}};
+function articleData(){const blocks=[...$('blocks').children].map(node=>{if(node.dataset.type==='image'){const input=node.querySelector('input');return {type:'image',src:input.dataset.src,alt:input.value};} if(node.dataset.type==='list')return {type:'list',items:node.querySelector('textarea').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}; return {type:node.dataset.type,runs:readRuns(node.querySelector('.rich-input'))};});return {id:id||crypto.randomUUID().replaceAll('-',''),title:$('title').value,category:$('category').value,tags:$('tags').value.split(/[,、]/).map(t=>t.trim().replace(/^#/, '')).filter(Boolean),blocks};}
+$('preview').onclick=()=>{try{const form=document.createElement('form');form.method='post';form.action='preview.php';form.target='_blank';for(const [name,value] of Object.entries({csrf,article:JSON.stringify(articleData())})){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input);}document.body.append(form);form.submit();form.remove();}catch(e){message(e.message);}};
+$('save').onclick=async()=>{try{const result=await api('save',{article:JSON.stringify(articleData())});id=result.id;dirty=false;await refresh();message('下書きを保存しました。');}catch(e){message(e.message);}};
 $('publish').onclick=async()=>{try{if(!id)throw new Error('公開前に記事を保存してください。');if(dirty)throw new Error('変更を保存してから公開してください。');if(!confirm('保存済みの内容を公開しますか？'))return;await api('publish',{id});message('保存済みの記事を公開しました。');}catch(e){message(e.message);}};
 $('unpublish').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を非公開にしますか？'))return;await api('unpublish',{id});message('記事を非公開にしました。');}catch(e){message(e.message);}};
 $('delete').onclick=async()=>{try{if(!id)throw new Error('記事を選択してください。');if(!confirm('この記事を削除しますか？ 公開中の場合は先に非公開にしてください。'))return;await api('delete',{id});edit();await refresh();message('記事を削除しました。');}catch(e){message(e.message);}};

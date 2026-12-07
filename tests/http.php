@@ -29,6 +29,12 @@ if (!str_starts_with((string)$privateImage, "\x89PNG")) throw new RuntimeExcepti
 [$privateImage,$headers]=request('http://127.0.0.1:18090/admin/media.php?name='.$imageName);
 if (!str_contains($headers[0] ?? '', '401')) throw new RuntimeException('Unauthenticated image preview allowed');
 $id=str_repeat('a',32); $article=['id'=>$id,'title'=>'HTTP test','category'=>'news','blocks'=>[['type'=>'paragraph','runs'=>[['text'=>'hello']]],['type'=>'image','src'=>$imageName,'alt'=>'test image']]];
+$previewArticle=$article; $previewArticle['title']='<script>preview</script>'; $previewArticle['blocks'][]=['type'=>'list','items'=>['<unsafe>', '項目']];
+[$preview,$previewHeaders]=request('http://127.0.0.1:18090/admin/preview.php',['csrf'=>$matches[1], 'article'=>json_encode($previewArticle)],$cookie);
+if (!str_contains($previewHeaders[0] ?? '', '200') || !str_contains($preview, '&lt;script&gt;preview&lt;/script&gt;') || !str_contains($preview, '<li>&lt;unsafe&gt;</li>') || !str_contains($preview,'media.php?name='.$imageName) || str_contains($preview, '<script>preview</script>')) throw new RuntimeException('Preview failed');
+if (file_exists($_SERVER['TEST_PUBLIC'].'/news/'.$id.'.html')) throw new RuntimeException('Preview published article');
+[$preview,$previewHeaders]=request('http://127.0.0.1:18090/admin/preview.php',['csrf'=>'invalid', 'article'=>json_encode($previewArticle)],$cookie);
+if (!str_contains($previewHeaders[0] ?? '', '403')) throw new RuntimeException('Preview CSRF not rejected');
 [$body,$headers]=request($api,['csrf'=>$matches[1], 'action'=>'save', 'article'=>json_encode($article)],$cookie);
 if (!str_contains($headers[0] ?? '', '200') || !str_contains($body, $id)) throw new RuntimeException('Save failed: '.$body);
 [$body,$headers]=request($api,['csrf'=>$matches[1], 'action'=>'publish', 'id'=>$id],$cookie);

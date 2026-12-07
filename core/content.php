@@ -13,6 +13,16 @@ function renderContent(array $blocks): string {
             $html .= '<figure><img src="../media/' . h($src) . '" alt="' . h($alt) . '" loading="lazy"></figure>';
             continue;
         }
+        if ($block['type'] === 'list') {
+            $items = $block['items'] ?? null;
+            if (!is_array($items) || !array_is_list($items) || count($items) < 1 || count($items) > 100) throw new InvalidArgumentException('箇条書きが不正です。');
+            $html .= '<ul>';
+            foreach ($items as $item) {
+                if (!is_string($item) || trim($item) === '' || strlen($item) > 10000) throw new InvalidArgumentException('箇条書きが不正です。');
+                $html .= '<li>'.h($item).'</li>';
+            }
+            $html .= '</ul>'; continue;
+        }
         $tag = match ($block['type']) { 'paragraph' => 'p', 'heading' => 'h2', default => throw new InvalidArgumentException('未対応の本文要素です。') };
         $runs = $block['runs'] ?? null;
         if (!is_array($runs) || !array_is_list($runs) || count($runs) > 500) throw new InvalidArgumentException('本文の形式が不正です。');

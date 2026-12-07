@@ -93,9 +93,10 @@ function publishArticle(string $id, string $baseUrl, string $publicRoot, bool $u
             }
             $committed = true;
         } finally {
-            if (is_dir($stage)) removePublishTree($stage);
-            // Clear the journal only after a confirmed commit or a complete rollback.
-            if (isset($journal) && is_file($journal) && ($committed || (!is_dir($backup) && (!$movedOld || is_dir($target)) && !$topChanged))) { if (!unlink($journal)) throw new RuntimeException('公開記録を消去できません。'); }
+            // Preserve both staging and backup if recovery is still required.
+            $safe = !isset($journal) || !is_file($journal) || $committed || (!is_dir($backup) && (!$movedOld || is_dir($target)) && !$topChanged);
+            if ($safe && isset($journal) && is_file($journal) && !unlink($journal)) throw new RuntimeException('公開記録を消去できません。');
+            if ($safe && is_dir($stage)) removePublishTree($stage);
             if ($committed && is_dir($backup)) removePublishTree($backup);
         }
     });

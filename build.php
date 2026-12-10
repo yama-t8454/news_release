@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+// ビルド処理をWeb経由で実行させない。
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden');
+}
+require_once __DIR__ . '/core/content.php';
 // PHP 8.3+: JSONから公開用の静的HTMLを生成する。
 $config = require __DIR__ . '/config.php';
 $siteUrl = rtrim((string) $config['site_url'], '/');
@@ -12,8 +18,9 @@ if (!is_array($data) || !array_is_list($data)) throw new RuntimeException('記�
 $published = []; $ids = [];
 foreach ($data as $item) {
     if (!is_array($item) || !isset($item['id'], $item['title'], $item['body'], $item['category'], $item['status'], $item['updated']) || !is_string($item['id']) || !preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\z/', $item['id'])) throw new RuntimeException('記事に必要な項目、またはIDが不正です。');
-    if (isset($ids[$item['id']])) throw new RuntimeException('記事IDが重複しています: ' . $item['id']);
-    $ids[$item['id']] = true;
+    if (strtolower($item['id']) === 'index') throw new RuntimeException('記事ID index は一覧ページ用に予約されています。');
+    if (isset($ids[strtolower($item['id'])])) throw new RuntimeException('記事IDが重複しています: ' . $item['id']);
+    $ids[strtolower($item['id'])] = true;
     if (!is_string($item['title']) || trim($item['title']) === '' || !is_string($item['body']) || trim($item['body']) === '' || !in_array($item['category'], ['news','blog'], true) || !in_array($item['status'], ['published','draft'], true) || !is_string($item['updated']) || !preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $item['updated'])) throw new RuntimeException('記事の内容が不正です: ' . $item['id']);
     if ($item['status'] === 'published') $published[] = $item;
 }
@@ -37,12 +44,18 @@ $urls = [[$siteUrl.'/news/', null]];
 foreach ($published as $a) {
     $url = $siteUrl.'/news/'.$a['id'].'.html';
     $schema = json_encode(['@context'=>'https://schema.org','@type'=>'Article','headline'=>$a['title'],'dateModified'=>$a['updated'],'mainEntityOfPage'=>$url], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
-    $body = '<a class="back" href="'.h($siteUrl.'/news/').'">← 一覧に戻る</a><article><div class="eyebrow">'.($a['category']==='news'?'NEWS':'BLOG').'</div><h1>'.h($a['title']).'</h1><div class="article-meta"><time datetime="'.h($a['updated']).'">'.h(str_replace('-', '.', $a['updated'])).'</time><span class="category">'.($a['category']==='news'?'新着情報':'ブログ').'</span></div><div class="article-body">'.nl2br(h($a['body']), false).'</div></article>';
+    $renderedBody = isset($a['blocks']) ? renderContent($a['blocks']) : nl2br(h($a['body']), false);
+    $body = '<a class="back" href="'.h($siteUrl.'/news/').'">← 一覧に戻る</a><article><div class="eyebrow">'.($a['category']==='news'?'NEWS':'BLOG').'</div><h1>'.h($a['title']).'</h1><div class="article-meta"><time datetime="'.h($a['updated']).'">'.h(str_replace('-', '.', $a['updated'])).'</time><span class="category">'.($a['category']==='news'?'新着情報':'ブログ').'</span></div><div class="article-body">'.$renderedBody.'</div></article>';
     file_put_contents($newsDir.'/'.$a['id'].'.html', page($a['title'], description($a['body']), $url, $body, $config, '<script type="application/ld+json">'.$schema.'</script>'));
     $urls[] = [$url, $a['updated']];
 }
 $snippet = '<!-- このHTMLを既存ページの表示したい場所に貼り付けてください。 -->' . "\n" . '<section class="storia-news"><h2>新着情報</h2><ul>'.implode('', array_map(fn($a) => row($a, $siteUrl), array_slice(array_values(array_filter($published, fn($a) => $a['category']==='news')), 0, 5))).'</ul><a href="'.h($siteUrl.'/news/').'">一覧を見る →</a></section>' . "\n";
 file_put_contents($dir.'/embed.html', $snippet);
+foreach (['news'=>'新着情報', 'blog'=>'ブログ'] as $category => $label) {
+    $items = array_slice(array_values(array_filter($published, fn($a) => $a['category'] === $category)), 0, 5);
+    $fragment = '<section class="storia-'.h($category).'"><h2>'.h($label).'</h2><ul>'.implode('', array_map(fn($a) => row($a, $siteUrl), $items)).'</ul><a href="'.h($siteUrl.'/news/').'">一覧を見る →</a></section>';
+    file_put_contents($dir.'/embed-'.$category.'.html', $fragment."\n");
+}
 $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 foreach ($urls as [$url,$date]) $xml .= '<url><loc>'.h($url).'</loc>'.($date ? '<lastmod>'.h($date).'</lastmod>' : '').'</url>';
 file_put_contents($dir.'/sitemap.xml', $xml.'</urlset>' . "\n");
